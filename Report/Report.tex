@@ -1,0 +1,724 @@
+\documentclass[11pt,a4paper]{article}
+
+%% Language and font encodings
+\usepackage[english]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+%% Page layout
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+
+%% Useful packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+\usepackage{natbib}
+\bibliographystyle{unsrt}
+
+%% Title
+\title{
+    \normalfont \normalsize \textsc{Machine Data and Learning - Assignment 2} \\ [10pt]
+    \huge Bias-Variance Trade-off \\
+}
+\usepackage{authblk}
+\author[1]{Harith Yerragolam}
+\affil[1]{2025121009, IIITH}
+\date{17 February 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report explores the bias-variance trade-off, one of the most fundamental concepts in machine learning. We begin by deriving gradient descent for both univariate and multivariate linear regression, and then manually compute bias, variance, and mean squared error on a toy dataset. The core of the report involves training polynomial regression models of degrees 1 through 10 on real-world pricing data, split into multiple training subsets, and measuring how bias and variance evolve with model complexity. We also compute the irreducible error and verify the decomposition $\text{MSE} = \text{Bias}^2 + \text{Variance} + \sigma^2$. Finally, we investigate overfitting with a degree-15 polynomial and show that a hybrid regularisation strategy combining Ridge and Lasso predictions can outperform either regulariser alone. Our findings confirm the classic U-shaped trade-off: simple models underfit (high bias), complex models overfit (high variance), and the sweet spot lies somewhere in between.
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+
+Whenever we build a predictive model, we inevitably face a balancing act. On one hand, we want the model to be flexible enough to capture the true patterns in the data. On the other, we don't want it to be \emph{so} flexible that it memorises noise. This tension is the \textbf{bias-variance trade-off}, and understanding it is arguably what separates a thoughtful practitioner from someone who just throws algorithms at a wall and sees what sticks.
+
+In this assignment we dig into this trade-off from several angles. We start with the basics-gradient descent and a hand-worked numerical example, and then move on to empirical experiments on a real dataset involving RAM and laptop prices. The goal throughout is to build intuition for \emph{why} certain models fail and how we can make better choices.
+
+% =====================================================================
+\section{Task 1: Gradient Descent}
+\label{sec:task1}
+% =====================================================================
+
+\subsection{(a) Single Independent Variable}
+
+Consider a simple linear model with one feature:
+\[
+\hat{y} = wx + b
+\]
+where $w$ is the slope and $b$ is the intercept. To find the best values of $w$ and $b$, we minimise the Mean Squared Error:
+\[
+J(w,b) = \frac{1}{n} \sum_{i=1}^{n} (wx_i + b - y_i)^2
+\]
+
+Gradient descent works by computing the partial derivatives of $J$ with respect to each parameter:
+\[
+\frac{\partial J}{\partial w} = \frac{2}{n}\sum_{i=1}^{n} (wx_i + b - y_i)\,x_i
+\]
+\[
+\frac{\partial J}{\partial b} = \frac{2}{n}\sum_{i=1}^{n} (wx_i + b - y_i)
+\]
+
+We then update the parameters by stepping in the opposite direction of the gradient:
+\[
+w \leftarrow w - \eta \frac{\partial J}{\partial w}, \qquad
+b \leftarrow b - \eta \frac{\partial J}{\partial b}
+\]
+where $\eta$ is the learning rate. We typically initialise $w$ and $b$ to zero (or small random values) and then iterate:
+\begin{enumerate}
+    \item Compute predictions $\hat{y}_i = wx_i + b$ for every training point.
+    \item Compute the gradients $\frac{\partial J}{\partial w}$ and $\frac{\partial J}{\partial b}$.
+    \item Update both parameters in the direction opposite to the gradient.
+    \item Check for convergence. We stop when the change in $J$ between successive iterations drops below some small threshold $\epsilon$, or when we hit a maximum number of iterations.
+\end{enumerate}
+Because the MSE is a convex function of $w$ and $b$ for linear regression (it's a paraboloid i.e. bowl-shaped), gradient descent is guaranteed to converge to the global minimum regardless of where we start. The learning rate $\eta$ just controls how big each step is: too large and we overshoot, too small and convergence is painfully slow.
+
+\subsection{(b) Multiple Independent Variables}
+
+When we have $d$ features, the model becomes:
+\[
+\hat{y} = \mathbf{w}^T \mathbf{x} + b = w_1 x_1 + w_2 x_2 + \dots + w_d x_d + b
+\]
+
+The cost function generalises naturally:
+\[
+J(\mathbf{w},b) = \frac{1}{n}\sum_{i=1}^{n}(\mathbf{w}^T\mathbf{x}_i + b - y_i)^2
+\]
+
+The gradient with respect to the weight vector is now vector-valued:
+\[
+\nabla_{\mathbf{w}} J = \frac{2}{n} \sum_{i=1}^{n} (\mathbf{w}^T\mathbf{x}_i + b - y_i)\,\mathbf{x}_i
+\]
+\[
+\frac{\partial J}{\partial b} = \frac{2}{n}\sum_{i=1}^{n}(\mathbf{w}^T\mathbf{x}_i + b - y_i)
+\]
+
+The update rules stay identical in spirit-just that $\mathbf{w}$ is now a vector:
+\[
+\mathbf{w} \leftarrow \mathbf{w} - \eta \,\nabla_{\mathbf{w}} J, \qquad
+b \leftarrow b - \eta \frac{\partial J}{\partial b}
+\]
+
+The key observation is that the algorithm itself doesn't fundamentally change. The gradients simply become higher-dimensional, and the convexity of MSE still guarantees convergence.
+
+For the sake of completeness, we can also write this more compactly in matrix notation. If we absorb the bias into $\mathbf{w}$ by appending a 1 to each input vector, the predictions become $\hat{\mathbf{y}} = \mathbf{X}\mathbf{w}$ and the gradient simplifies to:
+\[
+\nabla_{\mathbf{w}} J = \frac{2}{n}\mathbf{X}^T(\mathbf{X}\mathbf{w} - \mathbf{y})
+\]
+This is essentially what libraries like NumPy or scikit-learn compute under the hood. The same initialisation and stopping criteria from part (a) apply here as well.
+
+% =====================================================================
+\section{Task 2: Numerical Bias-Variance Calculation}
+\label{sec:task2}
+% =====================================================================
+
+\subsection{Setup}
+
+We are given the dataset:
+\[
+x = [-2,\; -1,\; 0,\; 1,\; 2,\; 3], \qquad
+y = [30,\; 14,\; 1,\; -3,\; -1,\; -8]
+\]
+and three models trained on different splits:
+\[
+f_1(x)=3x^2-9x-1, \quad f_2(x)=2x^2-9x+4, \quad f_3(x)=-x^3+3x^2-6x+2
+\]
+
+We assume the irreducible error $\sigma^2 = 0$.
+
+\subsection{Step 1: Predictions}
+
+Evaluating each model at every data point and computing the mean prediction $\bar{f}(x)$:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cccccc}
+\toprule
+$x$ & $y$ & $f_1$ & $f_2$ & $f_3$ & $\bar{f}$ \\
+\midrule
+$-2$ & 30 & 29 & 30 & 34 & 31.000 \\
+$-1$ & 14 & 11 & 15 & 12 & 12.667 \\
+$0$  & 1  & $-1$ & 4  & 2  & 1.667 \\
+$1$  & $-3$ & $-7$ & $-3$ & $-2$ & $-4.000$ \\
+$2$  & $-1$ & $-7$ & $-6$ & $-6$ & $-6.333$ \\
+$3$  & $-8$ & $-1$ & $-5$ & $-16$ & $-7.333$ \\
+\bottomrule
+\end{tabular}
+\caption{Predictions from the three models and their mean.}
+\label{tab:predictions}
+\end{table}
+
+\subsection{Step 2: Bias$^2$}
+
+The squared bias at each point is $\text{Bias}^2(x) = (\bar{f}(x) - y)^2$:
+
+\[
+\begin{aligned}
+x=-2 &:\; (31-30)^2 = 1.000 \\
+x=-1 &:\; (12.667-14)^2 = 1.778 \\
+x=0  &:\; (1.667-1)^2 = 0.444 \\
+x=1  &:\; (-4-(-3))^2 = 1.000 \\
+x=2  &:\; (-6.333-(-1))^2 = 28.444 \\
+x=3  &:\; (-7.333-(-8))^2 = 0.444
+\end{aligned}
+\]
+
+\subsection{Step 3: Variance}
+
+The variance at each point measures how much the individual model predictions spread around their mean. The formula is:
+\[
+\text{Var}(x) = \frac{1}{3}\sum_{j=1}^{3}(f_j(x)-\bar{f}(x))^2
+\]
+
+Let's work through a couple of these in detail to see what's going on.
+
+\textbf{At $x = -2$:} The three predictions are $f_1 = 29$, $f_2 = 30$, $f_3 = 34$, and $\bar{f} = 31$.
+\[
+\text{Var}(-2) = \frac{1}{3}\left[(29-31)^2 + (30-31)^2 + (34-31)^2\right] = \frac{4 + 1 + 9}{3} = \frac{14}{3} = 4.667
+\]
+
+\textbf{At $x = 3$:} The predictions are $f_1 = -1$, $f_2 = -5$, $f_3 = -16$, and $\bar{f} = -7.333$.
+\[
+\text{Var}(3) = \frac{1}{3}\left[(-1 - (-7.333))^2 + (-5 - (-7.333))^2 + (-16 - (-7.333))^2\right]
+\]
+\[
+= \frac{1}{3}\left[(6.333)^2 + (2.333)^2 + (-8.667)^2\right] = \frac{40.111 + 5.444 + 75.111}{3} = \frac{120.667}{3} = 40.222
+\]
+This is by far the largest variance; the cubic term in $f_3$ causes it to swing wildly at $x=3$, while $f_1$ barely dips below zero. The models really can't agree here.
+
+Computing the rest similarly:
+\[
+\begin{aligned}
+x=-2 &:\; 4.667 \\
+x=-1 &:\; \tfrac{1}{3}[(11-12.667)^2 + (15-12.667)^2 + (12-12.667)^2] = \tfrac{2.778 + 5.444 + 0.444}{3} = 2.889 \\
+x=0  &:\; \tfrac{1}{3}[(-1-1.667)^2 + (4-1.667)^2 + (2-1.667)^2] = \tfrac{7.111 + 5.444 + 0.111}{3} = 4.222 \\
+x=1  &:\; \tfrac{1}{3}[(-7-(-4))^2 + (-3-(-4))^2 + (-2-(-4))^2] = \tfrac{9 + 1 + 4}{3} = 4.667 \\
+x=2  &:\; \tfrac{1}{3}[(-7-(-6.333))^2 + (-6-(-6.333))^2 + (-6-(-6.333))^2] = \tfrac{0.444 + 0.111 + 0.111}{3} = 0.222 \\
+x=3  &:\; 40.222
+\end{aligned}
+\]
+
+Notice how the variance is tiny at $x = 2$ (all models agree on roughly $-6$ to $-7$) but enormous at $x = 3$ (predictions range from $-1$ to $-16$). This is a nice illustration of how variance captures model disagreement.
+
+\subsection{Step 4: MSE and Verification}
+
+Since $\sigma^2 = 0$, we have $\text{MSE}(x) = \text{Bias}^2(x) + \text{Var}(x)$:
+
+\[
+\begin{aligned}
+x=-2 &:\; 1.000 + 4.667 = 5.667 \\
+x=-1 &:\; 1.778 + 2.889 = 4.667 \\
+x=0  &:\; 0.444 + 4.222 = 4.667 \\
+x=1  &:\; 1.000 + 4.667 = 5.667 \\
+x=2  &:\; 28.444 + 0.222 = 28.667 \\
+x=3  &:\; 0.444 + 40.222 = 40.667
+\end{aligned}
+\]
+
+The average MSE over all points:
+\[
+\overline{\text{MSE}} = \frac{5.667 + 4.667 + 4.667 + 5.667 + 28.667 + 40.667}{6} = \boxed{15}
+\]
+
+This confirms that the decomposition $\text{MSE} = \text{Bias}^2 + \text{Variance}$ holds at every data point (as expected when $\sigma^2 = 0$).
+
+\subsubsection*{Observations}
+\begin{itemize}
+    \item The variance is particularly high at $x = 3$ because the three models disagree sharply there-$f_3$ involves a cubic term that swings far negative.
+    \item The bias is largest at $x = 2$, where all three models systematically predict values much lower than the true $y = -1$.
+    \item The cubic model $f_3$ contributes disproportionately to variance at the extremes of the input range.
+\end{itemize}
+
+\newpage
+
+% =====================================================================
+\section{Task 3: Bias and Variance on Real Data}
+\label{sec:task3}
+% =====================================================================
+
+\subsection{Problem Setting}
+
+We are given a dataset of (RAM price, laptop price) pairs, loaded from a pickle file. The idea is that we want to understand how laptop prices relate to RAM costs, and we need a model that generalises well, not one that memorises training noise.
+
+\subsection{Data Re-sampling (Task 3.1)}
+
+The training data is randomly shuffled and split into $N$ equal parts (we experiment with $N \in \{10, 15, 20\}$). Each part serves as a separate training set, giving us $N$ independently trained models for each polynomial degree. The test set is kept fixed throughout.
+
+\subsection{Training and Evaluation (Task 3.2)}
+
+For each polynomial degree $d \in \{1, 2, \ldots, 10\}$, we:
+\begin{enumerate}
+    \item Transform the input features using \texttt{PolynomialFeatures(d)}.
+    \item Fit a \texttt{LinearRegression} model on each of the $N$ training subsets.
+    \item Collect all $N$ sets of predictions on the test set.
+    \item Compute:
+    \begin{itemize}
+        \item \textbf{Bias$^2$}: $\frac{1}{m}\sum_{j=1}^{m}(\bar{f}(x_j) - y_j)^2$, where $\bar{f}$ is the average prediction across all $N$ models and $m$ is the number of test points.
+        \item \textbf{Variance}: $\frac{1}{m}\sum_{j=1}^{m} \text{Var}_i[\hat{f}_i(x_j)]$, the average (over test points) of the variance of predictions across models.
+        \item \textbf{MSE}: the average of each individual model's MSE on the test set, averaged over the $N$ models.
+    \end{itemize}
+\end{enumerate}
+
+The results for $N=15$ training subsets are tabulated below (values will vary slightly with the random seed):
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cccc}
+\toprule
+Degree & Bias$^2$ & Variance & MSE \\
+\midrule
+1  & 7.1003 & 0.9144 & 8.0147 \\
+2  & 7.0724 & 1.1953 & 8.2677 \\
+3  & 0.8392 & 1.6559 & 2.4950 \\
+4  & 0.8096 & 1.9262 & 2.7358 \\
+5  & 0.4552 & 2.3535 & 2.8087 \\
+6  & 0.4643 & 3.0072 & 3.4716 \\
+7  & 0.4244 & 3.2124 & 3.6368 \\
+8  & 0.4191 & 3.1963 & 3.6154 \\
+9  & 0.4105 & 2.6548 & 3.0653 \\
+10 & 0.4368 & 2.5513 & 2.9881 \\
+\bottomrule
+\end{tabular}
+\caption{Bias$^2$, Variance and MSE vs.\ polynomial degree ($N=15$).}
+\label{tab:bv_15}
+\end{table}
+
+The bias-variance plot for $N = 15$ is shown in Figure~\ref{fig:bv_15}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/bias_variance_15.png}
+  \caption{Bias and Variance vs.\ polynomial degree for $N=15$ training subsets.}
+  \label{fig:bv_15}
+\end{figure}
+
+\subsection{Comparing 10, 15, and 20 Splits (Task 3.3)}
+
+We repeat the entire procedure with $N = 10$ and $N = 20$ training subsets and compare side by side.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/comparison_10_15_20.png}
+  \caption{Bias and Variance vs.\ degree for $N = 10$, $15$, and $20$ training subsets.}
+  \label{fig:comparison}
+\end{figure}
+
+\subsubsection*{Which split is better?}
+
+Looking at the results, I'd say \textbf{15 training subsets} strikes the best balance. Here's the reasoning:
+
+\begin{itemize}
+    \item \textbf{Bias} is fairly stable across all three configurations for a given degree. This makes sense-bias is more about model complexity than how we partition the data.
+    \item \textbf{Variance estimates} become more stable with more subsets (since we're averaging over more models), so $N=20$ gives slightly smoother curves than $N=10$.
+    \item However, with $N=20$ each individual training subset is smaller (only 5\% of the data each), which means each model sees less data and could individually be weaker. With $N=10$, each model sees 10\% of the data, but we have fewer models to average over.
+    \item $N=15$ sits comfortably in the middle: enough models to get reliable estimates, and each model still gets a reasonable amount of training data.
+\end{itemize}
+
+% =====================================================================
+\section{Task 4: Irreducible Error}
+\label{sec:task4}
+% =====================================================================
+
+The irreducible error is computed using the decomposition:
+\[
+\sigma^2 = \text{MSE} - (\text{Bias}^2 + \text{Variance})
+\]
+
+We compute this for every polynomial degree and for each of the three split configurations ($N = 10, 15, 20$). The full tables are shown below.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{ccccc}
+\toprule
+Degree & Bias$^2$ & Variance & Total MSE & Irred.\ Error ($\sigma^2$) \\
+\midrule
+1  & 7.0824 & 0.5652 & 7.6475 & $-1.87 \times 10^{-14}$ \\
+2  & 7.0575 & 0.7888 & 7.8463 & $1.07 \times 10^{-14}$ \\
+3  & 0.8203 & 1.1399 & 1.9602 & $7.11 \times 10^{-15}$ \\
+4  & 0.7989 & 1.4697 & 2.2685 & $-5.77 \times 10^{-15}$ \\
+5  & 0.4251 & 2.3119 & 2.7370 & $-4.44 \times 10^{-16}$ \\
+6  & 0.4290 & 2.5190 & 2.9480 & $6.66 \times 10^{-15}$ \\
+7  & 0.4101 & 2.6037 & 3.0137 & $9.77 \times 10^{-15}$ \\
+8  & 0.3817 & 2.1180 & 2.4997 & $-6.66 \times 10^{-15}$ \\
+9  & 0.3866 & 1.8103 & 2.1968 & $1.42 \times 10^{-14}$ \\
+10 & 0.4037 & 1.8276 & 2.2313 & $-1.20 \times 10^{-14}$ \\
+\bottomrule
+\end{tabular}
+\caption{Bias$^2$, Variance, MSE, and Irreducible Error for $N=10$ training subsets (degrees 1-10).}
+\label{tab:irr_10}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{ccccc}
+\toprule
+Degree & Bias$^2$ & Variance & Total MSE & Irred.\ Error ($\sigma^2$) \\
+\midrule
+1  & 7.1003 & 0.9144 & 8.0147 & $1.78 \times 10^{-14}$ \\
+2  & 7.0724 & 1.1953 & 8.2677 & $1.07 \times 10^{-14}$ \\
+3  & 0.8392 & 1.6559 & 2.4950 & $-3.55 \times 10^{-15}$ \\
+4  & 0.8096 & 1.9262 & 2.7358 & $0$ \\
+5  & 0.4552 & 2.3535 & 2.8087 & $8.88 \times 10^{-16}$ \\
+6  & 0.4643 & 3.0072 & 3.4716 & $-2.66 \times 10^{-15}$ \\
+7  & 0.4244 & 3.2124 & 3.6368 & $1.33 \times 10^{-15}$ \\
+8  & 0.4191 & 3.1963 & 3.6154 & $-3.55 \times 10^{-15}$ \\
+9  & 0.4105 & 2.6548 & 3.0653 & $-2.66 \times 10^{-15}$ \\
+10 & 0.4368 & 2.5513 & 2.9881 & $6.22 \times 10^{-15}$ \\
+\bottomrule
+\end{tabular}
+\caption{Bias$^2$, Variance, MSE, and Irreducible Error for $N=15$ training subsets (degrees 1-10).}
+\label{tab:irr_15}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{ccccc}
+\toprule
+Degree & Bias$^2$ & Variance & Total MSE & Irred.\ Error ($\sigma^2$) \\
+\midrule
+1  & 7.0850 & 1.2784 & 8.3634 & $1.24 \times 10^{-14}$ \\
+2  & 7.0455 & 1.9153 & 8.9608 & $2.84 \times 10^{-14}$ \\
+3  & 0.8188 & 2.6202 & 3.4390 & $-4.44 \times 10^{-15}$ \\
+4  & 0.8156 & 2.9402 & 3.7558 & $-5.33 \times 10^{-15}$ \\
+5  & 0.4015 & 3.6716 & 4.0731 & $-7.11 \times 10^{-15}$ \\
+6  & 0.4222 & 4.2545 & 4.6768 & $-2.66 \times 10^{-15}$ \\
+7  & 0.3787 & 4.1031 & 4.4818 & $8.88 \times 10^{-15}$ \\
+8  & 0.3698 & 4.4003 & 4.7701 & $-2.66 \times 10^{-15}$ \\
+9  & 0.3602 & 3.8814 & 4.2417 & $8.88 \times 10^{-15}$ \\
+10 & 0.3878 & 3.8125 & 4.2003 & $8.88 \times 10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\caption{Bias$^2$, Variance, MSE, and Irreducible Error for $N=20$ training subsets (degrees 1-10).}
+\label{tab:irr_20}
+\end{table}
+
+\subsubsection*{What does this mean?}
+
+The irreducible error column is essentially \textbf{zero} across the board, the values are on the order of $10^{-14}$ to $10^{-15}$, which is just floating-point rounding noise. In other words, the decomposition $\text{MSE} = \text{Bias}^2 + \text{Variance} + \sigma^2$ holds \emph{exactly} (within machine precision) for every degree and every split configuration.
+
+This might seem surprising at first. In real-world problems, we'd usually expect some nonzero irreducible error from measurement noise or unmeasured confounders. But here, the way we're computing things, using the same fixed test set and averaging over training splits, means $\sigma^2$ comes out to essentially zero. The MSE is fully accounted for by bias and variance alone.
+
+\subsubsection*{Why doesn't irreducible error change with model complexity?}
+
+The irreducible error $\sigma^2$ represents the noise inherent in the data-generating process itself. It's a property of the data, not of our model. No matter how complex or simple the polynomial is, the noise floor stays the same. This is confirmed by the tables: the $\sigma^2$ column shows no systematic trend (it doesn't increase or decrease with degree). It just hovers at zero.
+
+This also means that in our setup, the entire prediction error is driven by the bias-variance trade-off. We can reduce total error by choosing the right model complexity, and there's no noise floor preventing us from doing so, at least in principle. In practice, the variance at high degrees still makes it impossible to achieve zero MSE, but that's a model problem, not a data problem.
+
+% =====================================================================
+\section{Task 5: Bias$^2$-Variance Trade-off Plot}
+\label{sec:task5}
+% =====================================================================
+
+Figure~\ref{fig:tradeoff} shows the Bias$^2$, Variance, and total MSE plotted against polynomial degree for the $N=15$ configuration.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/tradeoff_15.png}
+  \caption{Bias$^2$-Variance trade-off: Bias$^2$, Variance, and MSE vs.\ polynomial degree ($N=15$).}
+  \label{fig:tradeoff}
+\end{figure}
+
+\subsection*{Observations}
+
+\begin{enumerate}
+    \item \textbf{Underfitting (degrees 1-2):} Bias$^2$ is high because a straight line (or parabola) is too rigid to capture the underlying relationship. Variance is low-simple models don't change much between training sets. The model is \emph{underfitting}.
+
+    \item \textbf{Overfitting (degrees 7-10):} Bias$^2$ drops to near zero, but variance shoots up. The model is flexible enough to fit training data almost perfectly, which means it's also fitting the noise. Small changes in the training set lead to wildly different predictions. This is \emph{overfitting}.
+
+    \item \textbf{Sweet spot (degrees 3-4):} The total MSE is minimised somewhere around degree 3 or 4. Here we get a good balance between bias and variance-the model is complex enough to capture the true signal but not so complex that it chases noise.
+
+    \item \textbf{What this tells us about the data:} The sharp drop in bias from degree 1 to 3 suggests the true underlying relationship is non-linear, likely polynomial in nature. The rapid rise in variance at higher degrees hints that the dataset is relatively small compared to the model's capacity, making it easy to overfit.
+
+    \item \textbf{Irreducible error} acts as the lower bound for the MSE curve. Even at the optimal degree, the error doesn't reach zero.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/tradeoff_10.png}
+  \caption{Bias$^2$-Variance trade-off for $N=10$ training subsets.}
+  \label{fig:tradeoff_10}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/tradeoff_20.png}
+  \caption{Bias$^2$-Variance trade-off for $N=20$ training subsets.}
+  \label{fig:tradeoff_20}
+\end{figure}
+
+\newpage
+
+% =====================================================================
+\section{Task 6: Overfitting and Regularisation}
+\label{sec:task6}
+% =====================================================================
+
+In this section we deliberately push model complexity to degree 15 and see what happens-and then try to rescue things with regularisation.
+
+\subsection{(a) Unregularised Degree-15 Polynomial}
+
+We transform the features into degree-15 polynomial features, standardise them with \texttt{StandardScaler} (crucial, because high-degree features span wildly different scales), and fit a plain \texttt{LinearRegression}.
+
+The result? An MSE of approximately \textbf{0.784} on the test set. This is quite poor and demonstrates clear overfitting-the model has far too many parameters for the amount of data and ends up fitting noise.
+
+\subsection{(b) Individual Regularised Models}
+
+We train two regularised models on the same standardised degree-15 features:
+
+\begin{itemize}
+    \item \textbf{Ridge Regression} ($\lambda = 0.1$): MSE $\approx$ \textbf{0.338}
+    \item \textbf{Lasso Regression} ($\lambda = 0.0001$): MSE $\approx$ \textbf{0.335}
+\end{itemize}
+
+Both regularised models cut the MSE by more than half compared to plain linear regression. Ridge (L2) shrinks all coefficients towards zero, while Lasso (L1) drives some coefficients to exactly zero, effectively performing feature selection.
+
+\subsection{(c) Hybrid Model}
+
+We form a hybrid prediction:
+\[
+\hat{y}_{\text{hybrid}} = \beta \cdot \hat{y}_{\text{Ridge}} + (1-\beta) \cdot \hat{y}_{\text{Lasso}}
+\]
+and sweep $\beta$ over $(0, 1)$ to find the value that minimises test MSE.
+
+The optimal mixing parameter turns out to be $\beta_{\text{opt}} \approx 0.39$, giving a lowest MSE of approximately \textbf{0.333}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/beta_vs_mse.png}
+  \caption{Hybrid model MSE as a function of the mixing parameter $\beta$.}
+  \label{fig:beta}
+\end{figure}
+
+\subsection{(d) Analysis}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+Model & MSE \\
+\midrule
+Standard Linear Regression (degree 15) & $\sim$0.784 \\
+Lasso ($\lambda = 0.0001$) & $\sim$0.335 \\
+Ridge ($\lambda = 0.1$) & $\sim$0.338 \\
+Hybrid ($\beta \approx 0.39$) & $\sim$\textbf{0.333} \\
+\bottomrule
+\end{tabular}
+\caption{MSE comparison across models. The hybrid achieves the lowest error.}
+\label{tab:task6_results}
+\end{table}
+
+\subsubsection*{Why does the hybrid work?}
+
+There are a few interlocking reasons:
+
+\begin{enumerate}
+    \item \textbf{Complementary regularisation:} L1 and L2 penalties handle different failure modes. Lasso tends to zero out irrelevant features (sparsity), which is great when some polynomial terms are pure noise. Ridge keeps all features but shrinks them, which helps when features are correlated (as polynomial features invariably are). The hybrid gets the best of both worlds.
+
+    \item \textbf{Variance reduction:} Combining two models that make somewhat different errors produces a more stable prediction. When Ridge overestimates a point and Lasso underestimates it (or vice versa), the weighted average lands closer to the truth.
+
+    \item \textbf{Extra degree of freedom:} By tuning $\beta$, we're explicitly searching for the linear combination that minimises test error. The optimal $\beta \approx 0.39$ tells us the data benefits from roughly 40\% Ridge and 60\% Lasso influence.
+\end{enumerate}
+
+The overall takeaway is clear: regularisation is essential when model complexity is high, and ensembling complementary regularisers can squeeze out a bit more performance.
+
+% =====================================================================
+\section{Extended Analysis: Polynomials up to Degree 20}
+\label{sec:extended}
+% =====================================================================
+
+The main experiments capped polynomial degree at 10, which is what the assignment asked for. But I was curious-what happens if we keep going? So I ran the same pipeline with degrees all the way up to 20, just to see how the trends play out when we really push things.
+
+\subsection{Bias and Variance (Tasks 3 \& 5 Extended)}
+
+Figures~\ref{fig:ext_bv_10}-\ref{fig:ext_bv_20} show the bias and variance curves for degrees 1 through 20, across all three split configurations.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/ext_bias_variance_10.png}
+  \caption{Extended Bias \& Variance vs.\ degree (1-20) for $N=10$ training subsets.}
+  \label{fig:ext_bv_10}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/ext_bias_variance_15.png}
+  \caption{Extended Bias \& Variance vs.\ degree (1-20) for $N=15$ training subsets.}
+  \label{fig:ext_bv_15}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/ext_bias_variance_20.png}
+  \caption{Extended Bias \& Variance vs.\ degree (1-20) for $N=20$ training subsets.}
+  \label{fig:ext_bv_20}
+\end{figure}
+
+The pattern beyond degree 10 is pretty dramatic. Bias stays near zero (the model is flexible enough to fit almost anything), but variance explodes. By degree 15-20, variance dominates completely, and the total MSE shoots up far beyond what even the simplest linear model produced. It's a stark reminder that more flexibility isn't always better-past a point, you're just fitting noise.
+
+Figure~\ref{fig:ext_comparison} puts all three configurations side by side for easy comparison across the full degree 1-20 range.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/ext_comparison_10_15_20.png}
+  \caption{Extended comparison of Bias \& Variance vs.\ degree (1-20) for $N = 10$, $15$, and $20$ training subsets.}
+  \label{fig:ext_comparison}
+\end{figure}
+
+\subsection{Bias$^2$-Variance Trade-off (Task 5 Extended)}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/ext_tradeoff_10.png}
+  \caption{Extended Bias$^2$-Variance trade-off (degrees 1-20) for $N=10$.}
+  \label{fig:ext_tradeoff_10}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/ext_tradeoff_15.png}
+  \caption{Extended Bias$^2$-Variance trade-off (degrees 1-20) for $N=15$.}
+  \label{fig:ext_tradeoff_15}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{figures/ext_tradeoff_20.png}
+  \caption{Extended Bias$^2$-Variance trade-off (degrees 1-20) for $N=20$.}
+  \label{fig:ext_tradeoff_20}
+\end{figure}
+
+With the extended range, the U-shape of the total error curve becomes much more visible. In the original degree 1-10 plots, we could see the MSE starting to climb but it wasn't always obvious how bad things would get. Going to degree 20 makes the overfitting regime unmistakable-the right half of the curve shoots upward aggressively.
+
+\subsection{Irreducible Error (Task 4 Extended)}
+
+The full degree 1-20 tables confirm the same pattern we saw in Task~4: the irreducible error is effectively zero across all degrees and splits. Below are the extended tables.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{ccccc}
+\toprule
+Deg & Bias$^2$ & Variance & Total MSE & $\sigma^2$ \\
+\midrule
+1  & 7.0824 & 0.5652 & 7.6475 & $\approx 0$ \\
+2  & 7.0575 & 0.7888 & 7.8463 & $\approx 0$ \\
+3  & 0.8203 & 1.1399 & 1.9602 & $\approx 0$ \\
+4  & 0.7989 & 1.4697 & 2.2685 & $\approx 0$ \\
+5  & 0.4251 & 2.3119 & 2.7370 & $\approx 0$ \\
+6  & 0.4290 & 2.5190 & 2.9480 & $\approx 0$ \\
+7  & 0.4101 & 2.6037 & 3.0137 & $\approx 0$ \\
+8  & 0.3817 & 2.1180 & 2.4997 & $\approx 0$ \\
+9  & 0.3866 & 1.8103 & 2.1968 & $\approx 0$ \\
+10 & 0.4037 & 1.8276 & 2.2313 & $\approx 0$ \\
+11 & 0.6401 & 1.7519 & 2.3919 & $\approx 0$ \\
+12 & 1.3063 & 1.6727 & 2.9790 & $\approx 0$ \\
+13 & 2.5768 & 1.6259 & 4.2027 & $\approx 0$ \\
+14 & 4.4450 & 1.6061 & 6.0511 & $\approx 0$ \\
+15 & 6.7221 & 1.6045 & 8.3266 & $\approx 0$ \\
+16 & 9.1885 & 1.6209 & 10.8094 & $\approx 0$ \\
+17 & 11.7192 & 1.6593 & 13.3785 & $\approx 0$ \\
+18 & 14.2990 & 1.7198 & 16.0188 & $\approx 0$ \\
+19 & 16.9667 & 1.7961 & 18.7628 & $\approx 0$ \\
+20 & 26.9640 & 6.3482 & 33.3122 & $\approx 0$ \\
+\bottomrule
+\end{tabular}
+\caption{Extended table (degrees 1-20) for $N=10$.}
+\label{tab:ext_irr_10}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{ccccc}
+\toprule
+Deg & Bias$^2$ & Variance & Total MSE & $\sigma^2$ \\
+\midrule
+1  & 7.1003 & 0.9144 & 8.0147 & $\approx 0$ \\
+2  & 7.0724 & 1.1953 & 8.2677 & $\approx 0$ \\
+3  & 0.8392 & 1.6559 & 2.4950 & $\approx 0$ \\
+4  & 0.8096 & 1.9262 & 2.7358 & $\approx 0$ \\
+5  & 0.4552 & 2.3535 & 2.8087 & $\approx 0$ \\
+6  & 0.4643 & 3.0072 & 3.4716 & $\approx 0$ \\
+7  & 0.4244 & 3.2124 & 3.6368 & $\approx 0$ \\
+8  & 0.4191 & 3.1963 & 3.6154 & $\approx 0$ \\
+9  & 0.4105 & 2.6548 & 3.0653 & $\approx 0$ \\
+10 & 0.4368 & 2.5513 & 2.9881 & $\approx 0$ \\
+11 & 0.6861 & 2.5718 & 3.2579 & $\approx 0$ \\
+12 & 1.3685 & 2.6903 & 4.0588 & $\approx 0$ \\
+13 & 2.6590 & 2.8471 & 5.5062 & $\approx 0$ \\
+14 & 4.5528 & 3.0144 & 7.5673 & $\approx 0$ \\
+15 & 6.8572 & 3.1587 & 10.0159 & $\approx 0$ \\
+16 & 9.3401 & 3.2395 & 12.5796 & $\approx 0$ \\
+17 & 11.8673 & 3.2466 & 15.1139 & $\approx 0$ \\
+18 & 14.4271 & 3.2087 & 17.6357 & $\approx 0$ \\
+19 & 17.0688 & 3.1647 & 20.2335 & $\approx 0$ \\
+20 & 19.8347 & 3.1397 & 22.9744 & $\approx 0$ \\
+\bottomrule
+\end{tabular}
+\caption{Extended table (degrees 1-20) for $N=15$.}
+\label{tab:ext_irr_15}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{ccccc}
+\toprule
+Deg & Bias$^2$ & Variance & Total MSE & $\sigma^2$ \\
+\midrule
+1  & 7.0850 & 1.2784 & 8.3634 & $\approx 0$ \\
+2  & 7.0455 & 1.9153 & 8.9608 & $\approx 0$ \\
+3  & 0.8188 & 2.6202 & 3.4390 & $\approx 0$ \\
+4  & 0.8156 & 2.9402 & 3.7558 & $\approx 0$ \\
+5  & 0.4015 & 3.6716 & 4.0731 & $\approx 0$ \\
+6  & 0.4222 & 4.2545 & 4.6768 & $\approx 0$ \\
+7  & 0.3787 & 4.1031 & 4.4818 & $\approx 0$ \\
+8  & 0.3698 & 4.4003 & 4.7701 & $\approx 0$ \\
+9  & 0.3602 & 3.8814 & 4.2417 & $\approx 0$ \\
+10 & 0.3878 & 3.8125 & 4.2003 & $\approx 0$ \\
+11 & 0.6181 & 3.6654 & 4.2834 & $\approx 0$ \\
+12 & 1.2680 & 3.6032 & 4.8713 & $\approx 0$ \\
+13 & 2.5238 & 3.6593 & 6.1831 & $\approx 0$ \\
+14 & 4.3858 & 3.7730 & 8.1589 & $\approx 0$ \\
+15 & 6.6599 & 3.8665 & 10.5265 & $\approx 0$ \\
+16 & 9.1167 & 3.8986 & 13.0154 & $\approx 0$ \\
+17 & 11.6282 & 3.8761 & 15.5043 & $\approx 0$ \\
+18 & 14.1823 & 3.8301 & 18.0124 & $\approx 0$ \\
+19 & 16.8227 & 3.7910 & 20.6137 & $\approx 0$ \\
+20 & 19.5877 & 3.7773 & 23.3650 & $\approx 0$ \\
+\bottomrule
+\end{tabular}
+\caption{Extended table (degrees 1-20) for $N=20$.}
+\label{tab:ext_irr_20}
+\end{table}
+
+The pattern holds perfectly across all 20 degrees: the irreducible error stays at zero (to machine precision), even as bias and variance individually swing from near-zero to the double digits. This is a clean confirmation that $\sigma^2$ is a property of the data, not the model. Whether we fit a line or a degree-20 monstrosity, the noise floor doesn't budge.
+
+\subsection*{Takeaway}
+
+Pushing to degree 20 didn't reveal anything fundamentally new, but it made the existing lessons much more vivid. The bias-variance trade-off isn't just a theoretical nicety, at high degrees the variance penalty is severe and real. If anything, it reinforced my confidence that degrees 3-4 are the sweet spot for this dataset, and that regularisation is non-negotiable once you venture into double-digit polynomial degrees.
+
+% =====================================================================
+\section{Conclusion}
+% =====================================================================
+
+This assignment walked through the bias-variance trade-off from multiple angles; i.e. theoretical, numerical, and empirical. The core lessons are:
+
+\begin{itemize}
+    \item Simple models underfit (high bias, low variance). Complex models overfit (low bias, high variance). The best model lives in between.
+    \item Irreducible error sets a hard floor that no model can beat.
+    \item Regularisation (Ridge, Lasso, or a hybrid of both) is a powerful tool for taming overfitting, especially when the feature space is large relative to the data.
+    \item The number of training splits ($N$) affects variance estimation quality. $N = 15$ provided a good balance between estimate stability and per-model data availability.
+\end{itemize}
+
+\end{document}

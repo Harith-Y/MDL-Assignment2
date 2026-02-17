@@ -1,2 +1,6 @@
 .ipynb_checkpoints/
 __pycache__/
+
+Report/Report.out
+Report/Report.log
+Report/Report.aux
