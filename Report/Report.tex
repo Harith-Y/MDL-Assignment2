@@ -482,6 +482,27 @@ We train two regularised models on the same standardised degree-15 features:
 
 Both regularised models cut the MSE by more than half compared to plain linear regression. Ridge (L2) shrinks all coefficients towards zero, while Lasso (L1) drives some coefficients to exactly zero, effectively performing feature selection.
 
+\paragraph{Lasso Convergence Behaviour.}
+With degree-15 polynomial features the Lasso optimisation problem is particularly challenging: the expanded feature space is large and the regularisation penalty is small ($\lambda = 0.0001$), so the coordinate-descent solver needs a very large number of iterations to close the duality gap.
+Table~\ref{tab:lasso_conv} summarises how the MSE and duality gap evolve as we increase \texttt{max\_iter}.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{rcc}
+\toprule
+\texttt{max\_iter} & MSE & Duality Gap \\
+\midrule
+100\,000  & 0.335 & $2.760 \times 10^{5}$ \\
+500\,000  & 0.338 & $7.333 \times 10^{4}$ \\
+1\,000\,000 & 0.339 & converged \\
+\bottomrule
+\end{tabular}
+\caption{Lasso convergence as a function of \texttt{max\_iter} (tolerance $= 10^{-4}$). At one million iterations the duality gap drops below the tolerance and the solver converges (wall-clock time $\approx$ 50\,min).}
+\label{tab:lasso_conv}
+\end{table}
+
+The MSE changes only marginally between runs (from 0.335 to 0.339), confirming that even the unconverged solution at 100k iterations was already a good approximation. Nevertheless, full convergence is important for reproducibility and to ensure the coefficient estimates are reliable.
+
 \subsection{(c) Hybrid Model}
 
 We form a hybrid prediction:
@@ -490,12 +511,12 @@ We form a hybrid prediction:
 \]
 and sweep $\beta$ over $(0, 1)$ to find the value that minimises test MSE.
 
-The optimal mixing parameter turns out to be $\beta_{\text{opt}} \approx 0.39$, giving a lowest MSE of approximately \textbf{0.333}.
+With the fully converged Lasso, the optimal mixing parameter shifts to $\beta_{\text{opt}} \approx 0.52$, giving a lowest MSE of approximately \textbf{0.333}. This shift from the earlier $\beta \approx 0.39$ (obtained with the unconverged Lasso) towards a more balanced mix reflects the slightly higher MSE of the converged Lasso solution, which in turn gives Ridge a larger share in the hybrid.
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.85\linewidth]{figures/beta_vs_mse.png}
-  \caption{Hybrid model MSE as a function of the mixing parameter $\beta$.}
+  \includegraphics[width=0.85\linewidth]{figures/opt_beta_vs_mse.png}
+  \caption{Hybrid model MSE as a function of the mixing parameter $\beta$ (with fully converged Lasso).}
   \label{fig:beta}
 \end{figure}
 
@@ -508,9 +529,9 @@ The optimal mixing parameter turns out to be $\beta_{\text{opt}} \approx 0.39$, 
 Model & MSE \\
 \midrule
 Standard Linear Regression (degree 15) & $\sim$0.784 \\
-Lasso ($\lambda = 0.0001$) & $\sim$0.335 \\
+Lasso ($\lambda = 0.0001$) & $\sim$0.339 \\
 Ridge ($\lambda = 0.1$) & $\sim$0.338 \\
-Hybrid ($\beta \approx 0.39$) & $\sim$\textbf{0.333} \\
+Hybrid ($\beta \approx 0.52$) & $\sim$\textbf{0.333} \\
 \bottomrule
 \end{tabular}
 \caption{MSE comparison across models. The hybrid achieves the lowest error.}
@@ -526,7 +547,7 @@ There are a few interlocking reasons:
 
     \item \textbf{Variance reduction:} Combining two models that make somewhat different errors produces a more stable prediction. When Ridge overestimates a point and Lasso underestimates it (or vice versa), the weighted average lands closer to the truth.
 
-    \item \textbf{Extra degree of freedom:} By tuning $\beta$, we're explicitly searching for the linear combination that minimises test error. The optimal $\beta \approx 0.39$ tells us the data benefits from roughly 40\% Ridge and 60\% Lasso influence.
+    \item \textbf{Extra degree of freedom:} By tuning $\beta$, we're explicitly searching for the linear combination that minimises test error. The optimal $\beta \approx 0.52$ tells us the data benefits from a roughly even mix of Ridge and Lasso influence.
 \end{enumerate}
 
 The overall takeaway is clear: regularisation is essential when model complexity is high, and ensembling complementary regularisers can squeeze out a bit more performance.
